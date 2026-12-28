@@ -3,11 +3,12 @@
  * Summary page — upload a PDF, pick a mood, generate a mood-tuned summary,
  * then copy or download it. Drives the extract → summarize pipeline stages.
  */
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Upload, FileText, AlertCircle, Copy, Check, Download } from "lucide-react";
 import { Mood, moods } from "./types";
 import { handleDownload } from "@/utils/pdfExport";
 import FileUpload from "@/components/summary/FileUpload";
+import SourceLookup from "@/components/summary/SourceLookup";
 import SummaryContent from "@/components/summary/SummaryContent";
 import ActionsSection from "@/components/summary/ActionsSection";
 import ProcessingPDF from "@/components/summary/ProcessingPDF";
@@ -23,6 +24,8 @@ export default function SummaryPage() {
   const [stage, setStage] = useState<"extracting" | "summarizing" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string>("");
+  const request = useRef(0);
+  const [source, setSource] = useState("");
   const [copied, setCopied] = useState(false);
 
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
@@ -34,6 +37,9 @@ export default function SummaryPage() {
       return;
     }
 
+    request.current++;
+    setStage(null);
+    setSource("");
     setFile(uploadedFile);
     setError(null);
     setSummary("");
@@ -42,6 +48,7 @@ export default function SummaryPage() {
   const handleGenerateSummary = async () => {
     if (!file) return;
 
+    const id = ++request.current;
     setStage("extracting");
     setError(null);
 
@@ -51,6 +58,7 @@ export default function SummaryPage() {
       formData.append("pdf", file);
       const extractRes = await fetch("/api/extract", { method: "POST", body: formData });
       const extractData = await extractRes.json();
+      if (id !== request.current) return;
       if (!extractRes.ok) throw new Error(extractData.error || "Failed to extract PDF text");
 
       // Step 2: Generate summary
@@ -61,13 +69,16 @@ export default function SummaryPage() {
         body: JSON.stringify({ text: extractData.text, mood }),
       });
       const summarizeData = await summarizeRes.json();
+      if (id !== request.current) return;
       if (!summarizeRes.ok) throw new Error(summarizeData.error || "Failed to generate summary");
 
+      setSource(extractData.text);
       setSummary(summarizeData.summary);
     } catch (err) {
+      if (id !== request.current) return;
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
-      setStage(null);
+      if (id === request.current) setStage(null);
     }
   };
 
@@ -78,6 +89,8 @@ export default function SummaryPage() {
   };
 
   const handleReset = () => {
+    request.current++;
+    setSource("");
     setFile(null);
     setMood("curious");
     setStage(null);
@@ -191,6 +204,7 @@ export default function SummaryPage() {
 
           {/* Summary Content */}
           <SummaryContent summary={summary} />
+          <SourceLookup source={source} summary={summary} />
 
           {/* Actions */}
           <ActionsSection handleReset={handleReset} />
