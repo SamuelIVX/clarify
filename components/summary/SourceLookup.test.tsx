@@ -18,3 +18,21 @@ it("bounds repeated passages and reports source offsets without interpreting mar
     expect(passages[0].textContent).not.toContain("a".repeat(101));
     expect(passages[0].textContent).not.toContain("b".repeat(101));
 });
+
+it("only marks truncation when source context extends beyond 100 characters", () => {
+    const phrase = "needle";
+    const before = "x".repeat(100);
+    const after = "y".repeat(100);
+    const text = before + phrase + after;
+    const { container, rerender } = render(<SourceLookup summary={phrase} source={text} />);
+    const input = screen.getByRole("searchbox");
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "  needle " } });
+    expect(screen.getByRole("status")).toHaveTextContent("Showing up to three matching passages.");
+    const passage = () => container.querySelector("blockquote")?.textContent;
+    expect(passage()).toBe("Text offset 100" + text);
+    rerender(<SourceLookup summary={phrase} source={"!" + text + "?"} />);
+    expect(passage()).toBe("Text offset 101…" + text + "…");
+    rerender(<SourceLookup summary={phrase} source={"a needle here"} />);
+    expect(passage()).toBe("Text offset 2a needle here");
+});
